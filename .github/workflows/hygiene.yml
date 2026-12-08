@@ -1,0 +1,101 @@
+name: Repo Hygiene
+
+on:
+  workflow_call:
+    inputs:
+      rule_max_bytes:
+        description: Maximum allowed size in bytes for tracked CLAUDE.md and AGENTS.md files.
+        required: false
+        type: number
+        default: 8192
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hygiene-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check workflow hygiene and instruction file budgets
+        env:
+          RULE_MAX_BYTES: ${{ inputs.rule_max_bytes || 8192 }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+
+          rule_max_bytes = int(os.environ.get("RULE_MAX_BYTES", "8192"))
+          issues = []
+
+          # 1. Check all workflows under .github/workflows/
+          wf_dir = ".github/workflows"
+          if os.path.isdir(wf_dir):
+              for name in sorted(os.listdir(wf_dir)):
+                  if not (name.endswith(".yml") or name.endswith(".yaml")):
+                      continue
+                  wf_path = os.path.join(wf_dir, name)
+                  with open(wf_path, "r", encoding="utf-8", errors="ignore") as f:
+                      wf_txt = f.read()
+
+                  has_pr = bool(re.search(r"^\s*pull_request(?:_target)?\s*:", wf_txt, re.M))
+                  has_conc = bool(re.search(r"^concurrency\s*:", wf_txt, re.M))
+                  has_cancel = "cancel-in-progress:" in wf_txt
+                  if has_pr and not (has_conc and has_cancel):
+                      issues.append(f"{wf_path}: pull_request workflow missing concurrency cancel-in-progress")
+
+                  in_jobs = False
+                  cur_job = None
+                  jobs = {}
+                  for line in wf_txt.splitlines():
+                      if re.match(r"^jobs\s*:", line):
+                          in_jobs = True
+                          continue
+                      if in_jobs and re.match(r"^\S", line) and not line.startswith("#"):
+                          in_jobs = False
+                          continue
+                      if not in_jobs:
+                          continue
+                      m = re.match(r"^  ([A-Za-z0-9_-]+)\s*:", line)
+                      if m:
+                          cur_job = m.group(1)
+                          jobs[cur_job] = {"timeout": False, "uses": False}
+                      elif cur_job:
+                          if re.match(r"^    timeout-minutes\s*:", line):
+                              jobs[cur_job]["timeout"] = True
+                          if re.match(r"^    uses\s*:", line):
+                              jobs[cur_job]["uses"] = True
+
+                  missing_to = [j for j, v in jobs.items() if not v["timeout"] and not v["uses"]]
+                  if missing_to:
+                      issues.append(f"{wf_path}: job(s) missing timeout-minutes: {', '.join(missing_to)}")
+
+          # 2. Check tracked always-loaded instruction files (skip symlinks to avoid double counting)
+          tracked = subprocess.check_output(
+              ["git", "ls-files", "*CLAUDE.md", "*AGENTS.md", "CLAUDE.md", "AGENTS.md"],
+              text=True,
+          ).splitlines()
+          for rf in sorted(set(tracked)):
+              if os.path.isfile(rf) and not os.path.islink(rf):
+                  sz = os.path.getsize(rf)
+                  if sz > rule_max_bytes:
+                      issues.append(f"{rf}: {sz} bytes exceeds {rule_max_bytes} byte ceiling")
+
+          if issues:
+              print("Repo hygiene check failed:")
+              for item in issues:
+                  print(f"  - {item}")
+              sys.exit(1)
+
+          print(f"Repo hygiene passed (workflow concurrency/timeouts + rule files <= {rule_max_bytes} B).")
+          PY

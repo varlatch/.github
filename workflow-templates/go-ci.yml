@@ -13,6 +13,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  hygiene:
+    uses: varlatch/.github/.github/workflows/hygiene.yml@main
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
