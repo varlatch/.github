@@ -1,0 +1,13 @@
+{
+  "name": "Varlatch Node (pnpm) CI",
+  "description": "Fast pnpm test workflow with pinned actions, caching, PR cancel-in-progress, and job timeouts.",
+  "categories": [
+    "Continuous integration",
+    "JavaScript",
+    "TypeScript"
+  ],
+  "filePatterns": [
+    "^pnpm-lock\\.yaml$",
+    "^package\\.json$"
+  ]
+}
