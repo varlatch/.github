@@ -1,0 +1,11 @@
+{
+  "name": "Varlatch Go CI",
+  "description": "Fast Go test workflow with pinned actions, caching, PR cancel-in-progress, and job timeouts.",
+  "categories": [
+    "Continuous integration",
+    "Go"
+  ],
+  "filePatterns": [
+    "^go\\.mod$"
+  ]
+}
